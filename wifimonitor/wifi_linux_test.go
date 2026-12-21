@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strings"
 	"sync"
 	"testing"
 
@@ -162,9 +163,24 @@ func TestParseConnectionListNoWifi(t *testing.T) {
 
 func TestParseConnectionListColonInName(t *testing.T) {
 	m := &nmcliNetworkManager{}
-	// nmcli -t escapes colons in values as \:
-	networks := m.parseConnectionList(`My\:Network:802-11-wireless`)
-	assert.Equal(t, []string{"My:Network"}, networks)
+	// nmcli -t escapes colons as \: and backslashes as \\
+	networks := m.parseConnectionList("My\\:Network:802-11-wireless\nLab\\\\WiFi:802-11-wireless")
+	assert.Equal(t, []string{"My:Network", `Lab\WiFi`}, networks)
+}
+
+func TestParseWifiConnectionsFiltersByTypeAndUnescapes(t *testing.T) {
+	m := &nmcliNetworkManager{}
+	raw := strings.Join([]string{
+		"11111111-1111-1111-1111-111111111111:802-11-wireless:Office",
+		"22222222-2222-2222-2222-222222222222:802-3-ethernet:Office",
+		"33333333-3333-3333-3333-333333333333:vpn:Office",
+		`44444444-4444-4444-4444-444444444444:802-11-wireless:Lab\\WiFi\:5G`,
+	}, "\n")
+	conns := m.parseWifiConnections(raw)
+	assert.Equal(t, []wifiConnection{
+		{uuid: "11111111-1111-1111-1111-111111111111", name: "Office"},
+		{uuid: "44444444-4444-4444-4444-444444444444", name: `Lab\WiFi:5G`},
+	}, conns)
 }
 
 func TestLinuxNmcliWifiMonitor(t *testing.T) {
@@ -348,7 +364,7 @@ func TestReadingsIncludesSavedNetworks(t *testing.T) {
 	mock := &mockNetworkManager{networks: []string{"HomeWiFi", "OfficeWiFi"}}
 	c := newTestConfig(t, mock)
 	c.wifiMonitor = &mockWifiMonitor{status: &networkStatus{
-		NetworkName:   "HomeWiFi",
+		NetworkName:    "HomeWiFi",
 		SignalStrength: -44,
 	}}
 
