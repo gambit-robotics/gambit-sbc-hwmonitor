@@ -1,6 +1,6 @@
 module github.com/rinzlerlabs/viam-sbc-hwmonitor
 
-go 1.23.2
+go 1.25
 
 require (
 	github.com/elliotchance/orderedmap/v3 v3.1.0
@@ -75,7 +75,7 @@ require (
 	github.com/jedib0t/go-pretty/v6 v6.4.6 // indirect
 	github.com/jhump/protoreflect v1.15.1 // indirect
 	github.com/kellydunn/golang-geo v0.7.0 // indirect
-	github.com/klauspost/compress v1.17.9 // indirect
+	github.com/klauspost/compress v1.20.2 // indirect
 	github.com/kylelemons/go-gypsy v1.0.0 // indirect
 	github.com/leodido/go-urn v1.2.4 // indirect
 	github.com/lestrrat-go/backoff/v2 v2.0.8 // indirect
