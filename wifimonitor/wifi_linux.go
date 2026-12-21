@@ -332,6 +332,53 @@ func (m *nmcliNetworkManager) ListSavedNetworks() ([]string, error) {
 	return m.parseConnectionList(string(out)), nil
 }
 
+// unescapeNmcliTerse decodes nmcli terse-mode escape sequences (\: and \\).
+func unescapeNmcliTerse(s string) string {
+	var b strings.Builder
+	b.Grow(len(s))
+	for i := 0; i < len(s); i++ {
+		if s[i] == '\\' && i+1 < len(s) {
+			i++
+			b.WriteByte(s[i])
+			continue
+		}
+		b.WriteByte(s[i])
+	}
+	return b.String()
+}
+
+type wifiConnection struct {
+	uuid string
+	name string
+}
+
+// parseWifiConnections parses `nmcli -t -f UUID,TYPE,NAME connection show`
+// output, returning only 802-11-wireless profiles with fully unescaped names.
+func (m *nmcliNetworkManager) parseWifiConnections(out string) []wifiConnection {
+	var conns []wifiConnection
+	for _, line := range strings.Split(strings.TrimSpace(out), "\n") {
+		if line == "" {
+			continue
+		}
+		// UUID and TYPE contain no colons, so SplitN(..., ":", 3) isolates
+		// the escaped NAME even when NAME contains colons or backslashes.
+		parts := strings.SplitN(line, ":", 3)
+		if len(parts) != 3 {
+			continue
+		}
+		uuid, connType, rawName := parts[0], parts[1], parts[2]
+		if connType != "802-11-wireless" || uuid == "" || strings.HasPrefix(uuid, "-") {
+			continue
+		}
+		name := unescapeNmcliTerse(rawName)
+		if name == "" {
+			continue
+		}
+		conns = append(conns, wifiConnection{uuid: uuid, name: name})
+	}
+	return conns
+}
+
 func (m *nmcliNetworkManager) parseConnectionList(out string) []string {
 	var networks []string
 	lines := strings.Split(strings.TrimSpace(out), "\n")
@@ -340,19 +387,35 @@ func (m *nmcliNetworkManager) parseConnectionList(out string) []string {
 			continue
 		}
 		if name, ok := strings.CutSuffix(line, ":802-11-wireless"); ok && name != "" {
-			// nmcli -t mode escapes colons as \: in field values
-			name = strings.ReplaceAll(name, "\\:", ":")
-			networks = append(networks, name)
+			networks = append(networks, unescapeNmcliTerse(name))
 		}
 	}
 	return networks
 }
 
 func (m *nmcliNetworkManager) ForgetNetwork(name string) error {
-	cmd := exec.Command("nmcli", "connection", "delete", name)
-	out, err := cmd.CombinedOutput()
+	if name == "" || strings.HasPrefix(name, "-") {
+		return fmt.Errorf("invalid Wi-Fi profile name %q", name)
+	}
+	out, err := exec.Command("nmcli", "-t", "-f", "UUID,TYPE,NAME", "connection", "show").Output()
 	if err != nil {
-		return fmt.Errorf("failed to delete network %q: %s: %w", name, strings.TrimSpace(string(out)), err)
+		return fmt.Errorf("failed to verify Wi-Fi profile %q: %w", name, err)
+	}
+	var uuids []string
+	for _, c := range m.parseWifiConnections(string(out)) {
+		if c.name == name {
+			uuids = append(uuids, c.uuid)
+		}
+	}
+	if len(uuids) == 0 {
+		return fmt.Errorf("refusing to delete %q: not a saved 802-11-wireless profile", name)
+	}
+	for _, uuid := range uuids {
+		cmd := exec.Command("nmcli", "connection", "delete", "uuid", uuid)
+		delOut, err := cmd.CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("failed to delete network %q (uuid %s): %s: %w", name, uuid, strings.TrimSpace(string(delOut)), err)
+		}
 	}
 	return nil
 }
