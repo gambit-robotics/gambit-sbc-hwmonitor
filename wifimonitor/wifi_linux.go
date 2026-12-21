@@ -349,7 +349,24 @@ func (m *nmcliNetworkManager) parseConnectionList(out string) []string {
 }
 
 func (m *nmcliNetworkManager) ForgetNetwork(name string) error {
-	cmd := exec.Command("nmcli", "connection", "delete", name)
+	if name == "" || strings.HasPrefix(name, "-") {
+		return fmt.Errorf("invalid Wi-Fi profile name %q", name)
+	}
+	saved, err := m.ListSavedNetworks()
+	if err != nil {
+		return fmt.Errorf("failed to verify Wi-Fi profile %q: %w", name, err)
+	}
+	isWifi := false
+	for _, s := range saved {
+		if s == name {
+			isWifi = true
+			break
+		}
+	}
+	if !isWifi {
+		return fmt.Errorf("refusing to delete %q: not a saved 802-11-wireless profile", name)
+	}
+	cmd := exec.Command("nmcli", "connection", "delete", "id", "--", name)
 	out, err := cmd.CombinedOutput()
 	if err != nil {
 		return fmt.Errorf("failed to delete network %q: %s: %w", name, strings.TrimSpace(string(out)), err)
